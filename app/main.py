@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 
+from app.metrics import register_metrics
 from app.models import Task, TaskCreate, TaskUpdate
 from app.repository import TaskRepository
 
@@ -16,6 +17,7 @@ def create_app(repository: TaskRepository | None = None) -> FastAPI:
         description="Minimal API used to demonstrate an automated delivery workflow.",
         version="0.1.0",
     )
+    register_metrics(app)
     app.state.task_repository = repository or TaskRepository()
 
     def get_repository() -> TaskRepository:
