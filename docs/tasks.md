@@ -59,3 +59,17 @@ Acceptance criteria: an authorized release produces a traceable GHCR image, depl
 - [x] Review the repository for recruiter-facing clarity and evidence traceability.
 
 Acceptance criteria: a recruiter can understand the architecture, run the project, inspect authentic CI evidence, and explain the release and rollback process from the repository alone.
+
+## M6 — Release verification and recovery
+
+- [x] Exercise locally built images with host HTTP and network CRUD checks.
+- [x] Configure the same checks before GHCR login and publication.
+- [x] Verify the requested commit, registry digest, running image ID and loopback binding.
+- [x] Reject a mismatched digest without changing the active container.
+- [x] Rehearse automatic recovery from a controlled HTTP failure with two published versions.
+- [x] Refresh the pinned base and compare Trivy results using the same database and filters.
+
+- [x] Exercise delivery through SSH in Ubuntu on WSL2 with its own Docker Engine.
+- [x] Test rejection, first-install failure and unsuccessful recovery with isolated shell fixtures.
+
+See [local evidence](progress.md#ubuntu-release-drill). A pull request can verify CI. A new GHCR release requires a separate push to main.

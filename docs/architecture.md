@@ -10,20 +10,22 @@ flowchart TB
     Repository --> Quality[Ruff formatting, lint, and pytest]
     Quality -->|success| Container[Build production image]
     Container --> Scan[Trivy vulnerability gate]
-    Scan -->|pull request: report only| CIResult[CI result]
-    Scan -->|trusted main push only| Publish[Rebuild and rescan publish candidate]
+    Scan --> RuntimeTest[Start local image and verify HTTP contract]
+    RuntimeTest -->|pull request| CIResult[CI result]
+    RuntimeTest -->|trusted main push only| Publish[Rebuild, rescan and smoke-test candidate]
     Publish -->|sha-full-commit tag| GHCR[GitHub Container Registry]
     Operator[Deployment operator] -->|select exact image version| Deploy[deploy.sh]
-    GHCR -->|docker compose pull| Deploy
+    GHCR -->|resolve and verify digest| Deploy
     Deploy -->|no local build| Compose[Hardened Docker Compose service]
     Compose --> API[FastAPI Task API]
     Deploy --> Smoke[Health and CRUD smoke test]
     Smoke --> API
+    Smoke -->|failed switch| Restore[Restore prior digest and verify once]
     Client[API client] -->|HTTP /health and /tasks| API
     Operator -->|select known-good tag| Deploy
 ```
 
-M1 through M4 implement the complete path shown above. The verified M4 exercise deployed the baseline image, replaced it with a distinct candidate image, and restored the baseline through the same deployment path. Remote-host deployment remains outside the approved scope; the verified exercise ran locally against real GHCR artifacts.
+M6 adds container smoke tests in CI and automatic recovery to the original delivery path. The verified M4 exercise deployed the baseline image, replaced it with a distinct candidate image, and restored the baseline through the same deployment path. Remote-host deployment remains outside the approved scope; the verified exercise ran locally against real GHCR artifacts.
 
 ## Runtime Design
 
@@ -54,7 +56,7 @@ The runtime process uses UID/GID `10001`, not root. Compose binds the API only t
 
 ## Continuous Integration
 
-GitHub Actions runs on pull requests and pushes to `main`. The quality job executes Ruff lint, Ruff formatting verification, and pytest on Python 3.12. The container-security job runs only after quality succeeds, builds the same Dockerfile with a commit-specific local tag, and scans the resulting image with Trivy. Pull requests stop after this read-only evidence path. A separate publish job is eligible only for trusted pushes to `main` after both jobs succeed.
+GitHub Actions runs on pull requests and pushes to `main`. The quality job executes Ruff lint, Ruff formatting verification, and pytest on Python 3.12. The container-security job runs only after quality succeeds, builds the same Dockerfile with a commit-specific local tag, scans the resulting image with Trivy and runs the service under Compose to check the actual HTTP contract. Pull requests stop after this read-only evidence path. A separate publish job is eligible only for trusted pushes to `main` after both jobs succeed.
 
 The workflow defaults to `contents: read`, does not persist checkout credentials, and pins all external actions to immutable full commit SHAs. Only the publish job adds `packages: write`. Fixed `ubuntu-24.04` runners, explicit tool versions, job timeouts, and concurrency cancellation reduce environmental drift and wasted runner time.
 
@@ -64,9 +66,9 @@ Trivy scans OS and Python packages using vulnerability data available at workflo
 
 The publish job is gated at job level to pushes on `refs/heads/main` and depends on successful quality and container-security jobs. Only that job receives `packages: write`; pull-request jobs retain read-only repository access and cannot reach registry authentication. The publish candidate is rebuilt, scanned, labeled with its source and revision, and tagged as `sha-<40-character-commit>`.
 
-Before pushing, the workflow authenticates with the repository-scoped `GITHUB_TOKEN` and queries GHCR. An existing tag causes a hard failure, and ambiguous registry errors fail closed. No mutable branch or `latest` tag is published.
+Before pushing, the workflow authenticates with the repository-scoped `GITHUB_TOKEN` and queries GHCR. An existing tag causes a hard failure, and ambiguous registry errors fail closed. No mutable branch or `latest` tag is published. After push, the workflow requires a unique matching repository digest and writes the digest and deployment command to the job summary.
 
-Deployment sets `DEPLOYFLOW_IMAGE` to one explicit GHCR commit tag, pulls it, and starts Compose with `--no-build`. Health and full CRUD smoke tests run before the version is accepted. Rollback supplies the previous known-good tag to the identical deployment path, so rollback never rebuilds source. Task data remains ephemeral and is lost whenever a container is replaced.
+Deployment validates the commit tag, digest and OCI revision before switching. The operator can require a previously recorded digest. A distinct running release must pass preflight first. Compose starts the pinned local image without pulling or building. The shared verification script checks image identity, loopback binding, host HTTP health and network CRUD. A failed switch triggers one verified restoration of the previous digest and returns failure to the caller. Task data remains ephemeral and is lost whenever a container is replaced.
 
 Verified evidence is recorded in `docs/progress.md`. GitHub Actions run `41494769554` completed all three jobs successfully. GHCR exposed two images with distinct digests and revision labels matching their commit tags, and the local baseline → candidate → baseline sequence passed health and CRUD checks at every stage.
 
@@ -90,7 +92,7 @@ Stored task models are immutable. Updates create a new value, reducing accidenta
 
 ### Versioned container images
 
-M4 publishes only commit-derived tags to GHCR. Deployments reference an explicit tag so rollback means redeploying a previously verified image rather than rebuilding source. Workflow checks prevent accidental tag reuse; package administrators must also avoid manual overwrites.
+M4 publishes only commit-derived tags to GHCR. Deployments resolve the tag to a digest and use that digest for Compose and recovery. Workflow checks prevent accidental tag reuse; package administrators must also avoid manual overwrites.
 
 ### Container health and smoke testing
 
