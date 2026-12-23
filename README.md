@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mbeddi5232-oss/deployflow-cicd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mbeddi5232-oss/deployflow-cicd/actions/workflows/ci.yml)
 
-DeployFlow is a production-minded CI/CD portfolio project built around a deliberately small FastAPI Task API. The application is simple; the engineering focus is the delivery system around it: automated quality gates, hardened containers, trusted publishing, explicit-version deployment, smoke testing, and verified rollback.
+DeployFlow packages a small FastAPI service and tests whether a release can safely replace a running version. GitHub Actions checks the code and container before publishing to GHCR. An operator starts deployment. If a new version fails its HTTP checks, the release script restores and verifies the previous Docker image.
 
 ## What This Project Demonstrates
 
@@ -15,11 +15,13 @@ DeployFlow is a production-minded CI/CD portfolio project built around a deliber
 - GHCR publishing only from trusted `main` pushes after all gates pass.
 - Full-commit image tags, explicit deployment versions, and no `latest` tag.
 - Health and CRUD smoke tests after deployment.
-- A genuine two-image rollback verified locally without rebuilding source.
+- Local rollback between two published images, including a controlled failure that triggers automatic recovery.
+
+**Try the release drill** — [Run the two-version lab](docs/deployment.md#release-on-a-local-linux-host) to see an incorrect digest rejected before replacement, then a real HTTP 404 trigger recovery. [Local results](docs/progress.md#m6--release-verification-and-recovery) distinguish the test from a production incident.
 
 ## Verified Delivery Evidence
 
-Evidence is linked to live resources or recorded command output; no screenshots or results are fabricated.
+The published images below were used in the local Linux release drill. The [test record](docs/progress.md#ubuntu-release-drill) separates results from the CI configuration.
 
 | Evidence | Verified result |
 | --- | --- |
@@ -27,13 +29,14 @@ Evidence is linked to live resources or recorded command output; no screenshots 
 | [GHCR package](https://github.com/mbeddi5232-oss/deployflow-cicd/pkgs/container/deployflow-cicd) | Two anonymous-pullable, commit-tagged images with distinct digests and matching OCI revision labels |
 | Baseline image | `sha-e35f6393d6be2157ab9efcfa3a2c0a6527364eb5` → `sha256:607995610eac0044361280e96296df68a472ef742718c83b9a6cfa03a25bd755` |
 | Candidate image | `sha-a7f2b2437c8eba0daa7a4ef29bac46301d7df848` → `sha256:d672768378b6d8e86863d2de634d76fed57b645860040c28f7a2b4711a343bac` |
-| Local rollback | Baseline → candidate → baseline; exact image, health, and complete CRUD smoke checks passed at every stage |
+| Linux deployment | Ubuntu 24.04 on WSL2 with its own Docker Engine, via localhost SSH. Verified A → B → A with health and CRUD checks. |
+| Automatic recovery | An intentionally missing endpoint returned HTTP 404 on B. The release failed, the script restored A and the final smoke tests passed. |
 
 The complete commands and raw result summaries are maintained in [docs/progress.md](docs/progress.md).
 
 ## Architecture
 
-DeployFlow is a single-service modular monolith. GitHub Actions validates source and containers, publishes trusted commits to GHCR, and a deployment operator selects one immutable image version for Compose. The same deployment path is used for release and rollback.
+DeployFlow is a single-service modular monolith. GitHub Actions validates source and containers, publishes trusted commits to GHCR, and a deployment operator selects a commit-tagged image resolved to a registry digest for Compose. The same deployment path is used for release and rollback.
 
 See [docs/architecture.md](docs/architecture.md) for the Mermaid delivery diagram, runtime design, and engineering decisions.
 
@@ -80,19 +83,19 @@ Set `DEPLOYFLOW_PORT` before startup to use another loopback port.
 
 ## Deploy a Published Version
 
-Deployments require an explicit full-commit GHCR tag. The script pulls the image, starts Compose with `--no-build`, waits for health, and runs the complete CRUD smoke test.
+Use a POSIX shell, Docker Compose and curl. Stop the quick start first or choose a free `DEPLOYFLOW_PORT`. The script uses the separate `deployflow-release` project. Supply the full commit tag and preferably its independently recorded digest. The script checks the OCI revision, starts the pinned digest without a build, verifies the host port and runs the CRUD smoke test.
 
 ```sh
-sh scripts/deploy.sh ghcr.io/mbeddi5232-oss/deployflow-cicd:sha-a7f2b2437c8eba0daa7a4ef29bac46301d7df848
+sh scripts/deploy.sh ghcr.io/mbeddi5232-oss/deployflow-cicd:sha-a7f2b2437c8eba0daa7a4ef29bac46301d7df848 sha256:d672768378b6d8e86863d2de634d76fed57b645860040c28f7a2b4711a343bac
 ```
 
 Git for Windows can invoke its bundled shell directly:
 
 ```powershell
-& "C:\Program Files\Git\bin\sh.exe" scripts/deploy.sh ghcr.io/mbeddi5232-oss/deployflow-cicd:sha-a7f2b2437c8eba0daa7a4ef29bac46301d7df848
+& "C:\Program Files\Git\bin\sh.exe" scripts/deploy.sh ghcr.io/mbeddi5232-oss/deployflow-cicd:sha-a7f2b2437c8eba0daa7a4ef29bac46301d7df848 sha256:d672768378b6d8e86863d2de634d76fed57b645860040c28f7a2b4711a343bac
 ```
 
-Rollback uses the identical command with the recorded known-good tag. See [docs/deployment.md](docs/deployment.md) for image verification, rollback evidence, authentication, and failure handling.
+To roll back deliberately, select the known-good version. A failed switch automatically retries the previous verified digest once and still returns a nonzero exit code. Inspect the service with `docker compose -p deployflow-release ps`. See [docs/deployment.md](docs/deployment.md) for image verification, rollback evidence, authentication, and failure handling.
 
 ## Local Python Development
 
@@ -120,8 +123,8 @@ On macOS or Linux, invoke the equivalent executables from `.venv/bin`.
 The workflow runs on pull requests and pushes to `main`:
 
 1. **Ruff and pytest** — installs development dependencies, verifies lint and formatting, and runs API tests.
-2. **Container build and Trivy scan** — builds the production Dockerfile and enforces the vulnerability policy.
-3. **Publish immutable GHCR image** — runs only for trusted `main` pushes after both previous jobs succeed, rescans the exact candidate, rejects tag reuse, and pushes one `sha-<full-commit>` tag.
+2. **Container build and Trivy scan** — builds and scans the image, starts it with Compose, then checks host health and API behavior.
+3. **Publish immutable GHCR image** — runs only for trusted `main` pushes after both previous jobs succeed, rescans and smoke-tests the exact candidate before registry login, rejects tag reuse, and pushes one `sha-<full-commit>` tag.
 
 Pull requests never receive package write permission, authenticate to GHCR, or execute the publishing steps.
 
@@ -168,15 +171,16 @@ A sensible production path is to add PostgreSQL with migrations and backups, API
 | Deployment script rejects an image | Use a lowercase GHCR reference with `sha-` followed by the full 40-character commit |
 | Git Bash rewrites container paths | Use the current stdin-based `scripts/deploy.sh`; it contains no smoke-test bind mount |
 | CI refuses an existing tag | The immutable tag already exists; investigate the prior run instead of overwriting it |
-| Smoke test fails | Inspect API logs, keep the failed version unaccepted, and redeploy the recorded known-good tag |
+| Smoke test fails | Check for `Rollback verified`, then confirm the running digest and inspect the release logs |
 
 ## Repository Guide
 
 ```text
 app/                    FastAPI application, models, and repository
-tests/                  pytest API contract tests
+tests/                  API and deployment tests, including the opt-in rollback drill
 scripts/smoke_test.py   dependency-free health and CRUD smoke test
-scripts/deploy.sh       immutable-image deployment and verification
+scripts/deploy.sh       digest selection, preflight and automatic recovery
+scripts/verify.sh       shared CI and deployment checks
 .github/workflows/      CI, security scan, and trusted GHCR publication
 Dockerfile              pinned multi-stage non-root image
 compose.yaml            health check and runtime hardening
@@ -188,7 +192,7 @@ docs/tasks.md           milestone acceptance criteria
 
 ## Project Status
 
-M1 through M5 are implemented and locally verified. Portfolio evidence uses live links and reproducible command records without inventing screenshots or unsupported claims. See [docs/tasks.md](docs/tasks.md) for milestone status.
+M6 release checks and recovery were exercised locally. Pull requests run read-only CI. The publication job is restricted to pushes to main. See [docs/tasks.md](docs/tasks.md) for milestone status.
 
 ## License
 

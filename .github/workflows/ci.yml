@@ -77,6 +77,14 @@ jobs:
           vuln-type: os,library
           severity: HIGH,CRITICAL
 
+      - name: Verify running image and HTTP contract
+        env:
+          DEPLOYFLOW_IMAGE: ${{ env.IMAGE_NAME }}
+          COMPOSE_PROJECT_NAME: deployflow-ci
+        run: |
+          trap 'docker compose down' EXIT
+          sh scripts/verify.sh
+
   publish:
     name: Publish immutable GHCR image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -125,6 +133,14 @@ jobs:
           vuln-type: os,library
           severity: HIGH,CRITICAL
 
+      - name: Verify running image and HTTP contract
+        env:
+          DEPLOYFLOW_IMAGE: ${{ steps.image.outputs.ref }}
+          COMPOSE_PROJECT_NAME: deployflow-ci
+        run: |
+          trap 'docker compose down' EXIT
+          sh scripts/verify.sh
+
       - name: Log in to GHCR
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
@@ -154,4 +170,18 @@ jobs:
       - name: Record published image
         env:
           IMAGE_REF: ${{ steps.image.outputs.ref }}
-        run: echo "Published \`${IMAGE_REF}\`" >> "${GITHUB_STEP_SUMMARY}"
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository=${IMAGE_REF%:*}
+          digest=$(docker image inspect "$IMAGE_REF" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+            awk -F@ -v repo="$repository" '$1 == repo {print $2}')
+          if ! [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Cannot identify a unique digest for the published image"
+            exit 1
+          fi
+          {
+            printf 'Published %s@%s\n\n' "$repository" "$digest"
+            printf 'Deploy from the reviewed checkout on the target host\n\n'
+            printf '    sh scripts/deploy.sh %s %s\n' "$IMAGE_REF" "$digest"
+          } >> "$GITHUB_STEP_SUMMARY"

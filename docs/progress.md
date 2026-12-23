@@ -386,3 +386,62 @@ python -m venv .venv
 .\.venv\Scripts\python -m ruff format --check .
 .\.venv\Scripts\python -m pytest
 ```
+
+## M6 — Release verification and recovery
+
+2026-12-23 · Local working tree based on `c041e37`. Docker Desktop 29.9.2 and Compose v5.6.1 on Windows. No push, GHCR publication or GitHub Actions run for these changes.
+
+### Audit and changes
+
+The prior workflow scanned images without starting them. The deployment script exited on smoke failure after replacing the running version. A commit tag was the only deployment selector. The revised workflow runs the same verification path before publication and during local delivery. A release checks the tag, revision and optional recorded digest before selecting a digest for Compose. Recovery is attempted once after a failed switch, with a nonzero release result even when service is restored.
+
+### Local results
+
+- Python 3.12 disposable container, `python -m ruff check .`, `python -m ruff format --check .`, `python -m pytest -q` — 18 passed (5 API tests and 13 release input cases). FastAPI emitted one OpenTelemetry deprecation warning.
+- `actionlint` 1.7.12 and ShellCheck 0.11.0 on both release scripts and the drill passed. `docker compose config --quiet` passed.
+- `deployflow-m6-check` on 127.0.0.1:18761 — A from cache, B pulled from GHCR, A restored offline using the two M4 commit tags and digests in [the runbook](deployment.md#verified-two-version-rollback). Host health returned 200 and network health and CRUD passed. Ubuntu 26.04.1 under WSL2 repeated the switch and restoration with Linux sh and curl using a temporary link to docker.exe and the same Docker Desktop daemon. This was not an independent Linux server or SSH deployment.
+- `sh tests/rollback_drill.sh` on port 18763 — wrong digest rejected with the original container ID intact. A disposable smoke client required HTTP 200 on an intentionally absent route on B. The actual 404 caused release failure, automatic rollback to A and successful host and CRUD checks. Rechecked the running digest after rollback. Both images were unchanged. The drill removed its disposable Compose resources.
+- The release exercise used historical published images. The local build below was checked separately. The revised workflow still requires an authorized push and remote observation. Neither WSL nor the CI configuration establishes a production deployment.
+
+### Image refresh and scan evidence
+
+The original base digest `e697c818…` kept outdated Debian packages even after fixes became available. Trivy 0.76.1 identified 20 fixable HIGH package findings on Debian and none in Python. These are package findings, not a count of unique CVEs. The refreshed official `python:3.12.16-slim-bookworm` digest `sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2` retained Debian 12.15 Bookworm and Python 3.12.16. For example, zlib1g advanced from `1:1.2.13.dfsg-1` to `1:1.2.13.dfsg-1+deb12u1`.
+
+Both images were exported using `docker image save` and scanned via Trivy's archive input with the same DB (updated 2026-12-23 13:12 UTC). The first comparison attempt encountered a cache lock while the old scan was active. Repeating the new scan after it finished gave exit 0. No policy changes or exception lists were added.
+
+| Local build | Fixable HIGH / CRITICAL, OS and library | Gate |
+| --- | --- | --- |
+| deployflow-ci:local-m6 | 20 / 0 | Failed |
+| deployflow-ci:verified-m6 | 0 / 0 | Passed |
+
+Scan options: `image --exit-code 1 --ignore-unfixed --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL`. This is a dated result for a filtered policy. Unfixed and lower-severity findings were outside the check.
+
+Reproduction with a local Trivy CLI and Docker Compose on a disposable host:
+
+```sh
+docker build -t deployflow-ci:verified-m6 .
+trivy image --exit-code 1 --ignore-unfixed --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL deployflow-ci:verified-m6
+export DEPLOYFLOW_IMAGE=deployflow-ci:verified-m6
+export COMPOSE_PROJECT_NAME=deployflow-m6-ci
+export DEPLOYFLOW_PORT=18762
+sh scripts/verify.sh
+docker compose down
+```
+
+Local image ID `sha256:b660da997d36ddd159487cde3e658c1b1954ce7efb041230337c301ba7b54b9f` matched the running container. Host HTTP 200, API health JSON, CRUD and post-delete 404 passed. Test services and networks were removed. Dependency ranges still permit different future builds.
+
+### Ubuntu release drill
+
+2026-12-23 · Temporary Ubuntu 24.04.5 LTS distribution on WSL2, Docker Engine 29.1.3 and Compose 2.40.3. This second exercise used a native daemon with its own storage at `/var/lib/df-docker`. The login and deployment took place inside the same guest via an SSH key, a pinned host key and a loopback-only SSH listener. This checks the Linux deployment path without claiming a cloud or independent physical host.
+
+The operator ran the [release procedure](deployment.md#release-on-a-local-linux-host) as a non-root user with Docker access, using project `deployflow-lab` on port 18080. Only Compose and the three runtime scripts were copied for deployment. No application source or local build was needed.
+
+| Check | Observed result |
+| --- | --- |
+| Pull and run A | Digest `60799561…`, host 200, health JSON and CRUD passed |
+| Pull and run B | Digest `d6727683…`, host 200, health JSON and CRUD passed |
+| Restore A from cache | Full running digest matched A, HTTP 200 and CRUD passed again |
+| Run `DEPLOYFLOW_PORT=18763 sh tests/rollback_drill.sh` | Wrong digest rejected before replacement. Controlled 404 on B triggered verified recovery to A. The drill exited 0. |
+| Cleanup | Both projects removed. Temporary distribution, SSH keys and export archive removed. |
+
+The updated suite passed 25 tests on Python 3.12, including seven isolated decision tests using command fixtures. These fixtures cover a wrong revision, lock contention, failed preflight, a successful switch, failed first install, recovery and failed recovery. They are separate from the Docker exercise above. Ruff, ShellCheck and actionlint passed. The job-summary shell block generated the expected digest and deployment command for cached image A. Live publication remains a main-only operation.
