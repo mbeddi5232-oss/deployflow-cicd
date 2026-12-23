@@ -454,3 +454,11 @@ Local branch `feature/ops-telemetry` based on `daf7cba`. Docker Desktop on Windo
 - Ran `docker compose build api` and `sh scripts/verify.sh` with `COMPOSE_PROJECT_NAME=deployflow-opsguard`, `DEPLOYFLOW_IMAGE=deployflow-api:ops-local`, `DEPLOYFLOW_PORT=18080`. Image ID `sha256:b9cdcf80b654dc743d6b57be5941753301a91cf1c97d98850b0f87e268b45bec` matched the container. Host health returned 200 and network health and CRUD passed, including post-delete 404.
 - Scanned that image via a temporary Docker archive with Trivy 0.76.1 and `--exit-code 1 --ignore-unfixed --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL`. Exit 0 for this image and policy.
 - OpsGuard successfully probed health and scraped metrics. Stopping only the empty demo instance caused an availability alert. Starting the same container restored both signals. The post-recovery command `sh scripts/verify.sh --check-only` passed again. A separate bad metrics URL caused a scrape warning while HTTP health stayed 200. Both alerts reached the local Alertmanager and cleared. No external notifications were sent.
+
+## Publication check for monitoring, 2026-12-23
+
+[Run 51395636055](https://github.com/mbeddi5232-oss/deployflow-cicd/actions/runs/51395636055) published the earlier instrumented release before this check was added.
+
+Local Python 3.12 container, `python -m ruff check .`, `python -m ruff format --check .` and `python -m pytest -q` passed (28 tests, one upstream OpenTelemetry deprecation warning). Regression tests remove each metric family in turn and simulate a counted scrape.
+
+With project `deployflow-contract` on loopback port 18769, `docker compose build api`, `bash scripts/verify.sh` and the new in-container metrics check passed. Host health returned 200. CRUD included a 404 after deletion. The test project was removed with `docker compose down`.

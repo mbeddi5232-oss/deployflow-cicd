@@ -122,3 +122,7 @@ Each call to `create_app` registers its own Prometheus registry. The existing si
 The middleware omits scrapes. It groups task IDs by `/tasks/{task_id}`, unknown paths under `unmatched` and unexpected methods under `OTHER`. It does not export request bodies, exception details or query strings. The health check is counted separately from task traffic. Keep the unauthenticated API and metrics on loopback.
 
 From an independent monitoring stack on Docker Desktop, use the gateway address `host.docker.internal:18080` with the [monitoring example](../README.md#monitor-a-local-checkout). Probe `/health` and scrape `/metrics` independently. A successful probe establishes HTTP availability. Use the CRUD smoke test to check actual task behavior.
+
+### Candidate verification
+
+Both CI image jobs run `docker compose exec -T api python - < scripts/check_metrics.py` after the HTTP smoke test. A GET to /health must produce a positive 200 request count and a positive duration count for that route in the running container. The parser rejects a scrape that includes requests labelled /metrics. This check needs no Prometheus server. It checks instrumentation in the candidate, while [OpsGuard](https://github.com/mbeddi5232-oss/opsguard-monitoring/blob/main/docs/deployflow.md) checks actual collection and alert delivery. The separate rollback verifier still supports pre-instrumentation versions.

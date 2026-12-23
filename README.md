@@ -15,6 +15,7 @@ DeployFlow packages a small FastAPI service and tests whether a release can safe
 - GHCR publishing only from trusted `main` pushes after all gates pass.
 - Full-commit image tags, explicit deployment versions, and no `latest` tag.
 - Health and CRUD smoke tests after deployment.
+- A running-image check for the request counter and duration histogram used by [OpsGuard](https://github.com/mbeddi5232-oss/opsguard-monitoring/blob/main/docs/deployflow.md).
 - Local rollback between two published images, including a controlled failure that triggers automatic recovery.
 
 **Try the release drill** — [Run the two-version lab](docs/deployment.md#release-on-a-local-linux-host) to see an incorrect digest rejected before replacement, then a real HTTP 404 trigger recovery. [Local results](docs/progress.md#m6--release-verification-and-recovery) distinguish the test from a production incident.
@@ -56,7 +57,7 @@ Interactive OpenAPI documentation is available at `/docs` while the service is r
 
 ## Monitor a local checkout
 
-Use this checkout for metrics. The older published image examples below predate instrumentation. No monitoring stack is required to run DeployFlow.
+[The instrumented release](https://github.com/mbeddi5232-oss/deployflow-cicd/actions/runs/51395636055) includes metrics. The two historical rollback images predate instrumentation. No monitoring stack is required to run DeployFlow.
 
 ```powershell
 $env:DEPLOYFLOW_IMAGE = 'deployflow-api:ops-local'
@@ -138,8 +139,8 @@ On macOS or Linux, invoke the equivalent executables from `.venv/bin`.
 The workflow runs on pull requests and pushes to `main`:
 
 1. **Ruff and pytest** — installs development dependencies, verifies lint and formatting, and runs API tests.
-2. **Container build and Trivy scan** — builds and scans the image, starts it with Compose, then checks host health and API behavior.
-3. **Publish immutable GHCR image** — runs only for trusted `main` pushes after both previous jobs succeed, rescans and smoke-tests the exact candidate before registry login, rejects tag reuse, and pushes one `sha-<full-commit>` tag.
+2. **Container build and Trivy scan** — builds and scans the image, starts it with Compose, then checks host health, CRUD and the Prometheus response from the running image.
+3. **Publish immutable GHCR image** — runs only for trusted `main` pushes after both previous jobs succeed, repeats the scan, smoke tests and metrics check on the exact candidate before registry login, rejects tag reuse, and pushes one `sha-<full-commit>` tag.
 
 Pull requests never receive package write permission, authenticate to GHCR, or execute the publishing steps.
 

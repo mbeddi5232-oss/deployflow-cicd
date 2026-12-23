@@ -81,4 +81,6 @@ See [local evidence](progress.md#ubuntu-release-drill). A pull request can verif
 - [x] Verify a local Docker build, HTTP smoke checks and the independent OpsGuard integration.
 - [x] Exercise API failure separately from a broken scrape path.
 
-The monitoring checkout is local. The published M4 images do not contain these changes.
+- [x] Verify the running image exports health request counts and durations before registry login.
+
+[Release f7c0057](https://github.com/mbeddi5232-oss/deployflow-cicd/actions/runs/51395636055) includes telemetry. M4 rollback images remain eligible for the original health and CRUD checks.

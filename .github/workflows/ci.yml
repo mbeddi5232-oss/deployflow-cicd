@@ -84,6 +84,7 @@ jobs:
         run: |
           trap 'docker compose down' EXIT
           sh scripts/verify.sh
+          docker compose exec -T api python - < scripts/check_metrics.py
 
   publish:
     name: Publish immutable GHCR image
@@ -140,6 +141,7 @@ jobs:
         run: |
           trap 'docker compose down' EXIT
           sh scripts/verify.sh
+          docker compose exec -T api python - < scripts/check_metrics.py
 
       - name: Log in to GHCR
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
