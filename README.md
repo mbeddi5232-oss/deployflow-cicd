@@ -45,6 +45,7 @@ See [docs/architecture.md](docs/architecture.md) for the Mermaid delivery diagra
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Check service health |
+| `GET` | `/metrics` | Prometheus counters and duration histograms for the current process |
 | `GET` | `/tasks` | List tasks |
 | `POST` | `/tasks` | Create a task |
 | `GET` | `/tasks/{id}` | Read a task |
@@ -52,6 +53,20 @@ See [docs/architecture.md](docs/architecture.md) for the Mermaid delivery diagra
 | `DELETE` | `/tasks/{id}` | Delete a task |
 
 Interactive OpenAPI documentation is available at `/docs` while the service is running.
+
+## Monitor a local checkout
+
+Use this checkout for metrics. The older published image examples below predate instrumentation. No monitoring stack is required to run DeployFlow.
+
+```powershell
+$env:DEPLOYFLOW_IMAGE = 'deployflow-api:ops-local'
+$env:DEPLOYFLOW_PORT = '18080'
+docker compose -p deployflow-opsguard up -d --build --wait
+Invoke-RestMethod http://127.0.0.1:18080/health
+(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18080/metrics).Content
+```
+
+A separate OpsGuard instance can probe `/health` and scrape `/metrics` through Docker Desktop. See [the metrics contract](docs/architecture.md#prometheus-metrics). Stop only this project with `docker compose -p deployflow-opsguard down`. The demo stores tasks in memory and loses them on restart. Use a new terminal for other Compose examples.
 
 ## Quick Start with Docker Compose
 
@@ -154,7 +169,7 @@ This is a CI/CD portfolio MVP, not a production task platform.
 - Task state is in memory and is lost when the container is replaced.
 - The API has no authentication, authorization, rate limiting, or tenant isolation.
 - Compose provides a single local instance without zero-downtime orchestration.
-- TLS termination, DNS, monitoring, alerting, centralized logs, backups, and disaster recovery are not included.
+- The API exports metrics. External monitoring, alerting, TLS termination, DNS, centralized logs and backups remain separate operational concerns.
 - Images are vulnerability-scanned but are not yet signed and no SBOM or provenance attestation is published.
 - Dependency ranges are constrained but there is no fully locked Python dependency file.
 

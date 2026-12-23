@@ -445,3 +445,12 @@ The operator ran the [release procedure](deployment.md#release-on-a-local-linux-
 | Cleanup | Both projects removed. Temporary distribution, SSH keys and export archive removed. |
 
 The updated suite passed 25 tests on Python 3.12, including seven isolated decision tests using command fixtures. These fixtures cover a wrong revision, lock contention, failed preflight, a successful switch, failed first install, recovery and failed recovery. They are separate from the Docker exercise above. Ruff, ShellCheck and actionlint passed. The job-summary shell block generated the expected digest and deployment command for cached image A. Live publication remains a main-only operation.
+
+## M7 — Prometheus integration, 2026-12-23
+
+Local branch `feature/ops-telemetry` based on `daf7cba`. Docker Desktop on Windows. No new publication. The [earlier release PR checks](https://github.com/mbeddi5232-oss/deployflow-cicd/actions/runs/51388437967) covered the previous commit only.
+
+- The first Ruff pass flagged an overlong test line. After splitting it, Ruff lint passed, format reported ten files already formatted and pytest passed 27 tests in Python 3.12. FastAPI emitted an OpenTelemetry deprecation warning.
+- Ran `docker compose build api` and `sh scripts/verify.sh` with `COMPOSE_PROJECT_NAME=deployflow-opsguard`, `DEPLOYFLOW_IMAGE=deployflow-api:ops-local`, `DEPLOYFLOW_PORT=18080`. Image ID `sha256:b9cdcf80b654dc743d6b57be5941753301a91cf1c97d98850b0f87e268b45bec` matched the container. Host health returned 200 and network health and CRUD passed, including post-delete 404.
+- Scanned that image via a temporary Docker archive with Trivy 0.76.1 and `--exit-code 1 --ignore-unfixed --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL`. Exit 0 for this image and policy.
+- OpsGuard successfully probed health and scraped metrics. Stopping only the empty demo instance caused an availability alert. Starting the same container restored both signals. The post-recovery command `sh scripts/verify.sh --check-only` passed again. A separate bad metrics URL caused a scrape warning while HTTP health stayed 200. Both alerts reached the local Alertmanager and cleared. No external notifications were sent.

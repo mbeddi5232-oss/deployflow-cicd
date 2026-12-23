@@ -109,3 +109,16 @@ No secret belongs in the image or repository. GitHub publishing uses the reposit
 ### Deliberate exclusions
 
 The MVP has no persistent database, authentication, TLS termination, multi-host scheduler, observability stack, image signing, SBOM publication, or provenance attestation. These are documented evolution paths rather than hidden assumptions. The single service and Compose deployment are intentional until scale, availability, or compliance requirements justify additional infrastructure.
+
+## Prometheus metrics
+
+Each call to `create_app` registers its own Prometheus registry. The existing single-worker Uvicorn command serves both the API and `GET /metrics`. No monitoring process, credentials or outbound connections are required. The registry is in memory. Restarting resets its counters and multiple workers would need an aggregation design.
+
+| Series | Labels | Meaning |
+| --- | --- | --- |
+| `deployflow_http_requests_total` | method, route, status | Responses, with unhandled exceptions counted as 500 |
+| `deployflow_http_request_duration_seconds` | method, route | Histogram of seconds to response headers, including validation and handler execution |
+
+The middleware omits scrapes. It groups task IDs by `/tasks/{task_id}`, unknown paths under `unmatched` and unexpected methods under `OTHER`. It does not export request bodies, exception details or query strings. The health check is counted separately from task traffic. Keep the unauthenticated API and metrics on loopback.
+
+From an independent monitoring stack on Docker Desktop, use the gateway address `host.docker.internal:18080` with the [monitoring example](../README.md#monitor-a-local-checkout). Probe `/health` and scrape `/metrics` independently. A successful probe establishes HTTP availability. Use the CRUD smoke test to check actual task behavior.

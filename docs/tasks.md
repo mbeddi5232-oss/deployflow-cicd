@@ -73,3 +73,12 @@ Acceptance criteria: a recruiter can understand the architecture, run the projec
 - [x] Test rejection, first-install failure and unsuccessful recovery with isolated shell fixtures.
 
 See [local evidence](progress.md#ubuntu-release-drill). A pull request can verify CI. A new GHCR release requires a separate push to main.
+
+## M7 — Independent monitoring
+
+- [x] Expose application-local Prometheus counters and latency histograms with bounded route labels.
+- [x] Test validation failures, unmatched routes, unexpected server errors, registry isolation and scrape exclusion.
+- [x] Verify a local Docker build, HTTP smoke checks and the independent OpsGuard integration.
+- [x] Exercise API failure separately from a broken scrape path.
+
+The monitoring checkout is local. The published M4 images do not contain these changes.
